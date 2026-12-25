@@ -14,6 +14,10 @@ only where that script and `$LEDGER_REPO` exist -- never on a local working
 clone, which it would reset.  fava's `--read-only` refuses every request but
 GET, so the endpoint is a GET; pulling is idempotent, and the deployment's
 access proxy is in front of it.
+
+To review a pull request, pick its branch and "Switch": `ledger-pull <branch>`
+serves that branch, and the periodic pull follows it, until another switch (or
+the branch is deleted, or the instance restarts) brings back `$LEDGER_BRANCH`.
 """
 
 from __future__ import annotations
@@ -29,12 +33,14 @@ from pathlib import Path
 
 from flask import Response
 from flask import redirect
+from flask import request
 
 from fava.ext import FavaExtensionBase
 from fava.ext import extension_endpoint
 
 DIST = "beancount-ledger-tools"
 PULL_SCRIPT = "ledger-pull"
+DEFAULT_BRANCH_FILE = "/tmp/ledger-branch"  # as ledger-pull.sh
 
 
 @dataclass
@@ -122,15 +128,43 @@ class Status(FavaExtensionBase):
     def last_pull(self) -> PullResult | None:
         return _last_pull
 
+    def default_branch(self) -> str:
+        return os.environ.get("LEDGER_BRANCH") or "master"
+
+    def ledger_branch(self) -> str:
+        """The branch being served: the last one switched to, else $LEDGER_BRANCH."""
+        state = Path(os.environ.get("LEDGER_BRANCH_FILE") or DEFAULT_BRANCH_FILE)
+        try:
+            return state.read_text().strip() or self.default_branch()
+        except OSError:
+            return self.default_branch()
+
+    def branches(self) -> list[str]:
+        """The repository's branches, default first; [] when they cannot be listed."""
+        try:
+            run = subprocess.run([PULL_SCRIPT, "--list"], capture_output=True, text=True,
+                                 timeout=20, check=True)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        names = sorted(n for n in run.stdout.split() if n)
+        default = self.default_branch()
+        return [default] + [n for n in names if n != default] if default in names else names
+
     @extension_endpoint
     def pull(self) -> Response:
-        """Run ledger-pull, then show the page again with its outcome."""
+        """Run ledger-pull (switching to ?branch= if given), then show the page again."""
         global _last_pull
         if not self.can_pull():
             return Response("This deployment has no ledger-pull.", status=404)
+        command = [PULL_SCRIPT]
+        if branch := request.args.get("branch", "").strip():
+            # ledger-pull checks the name too; this keeps option-like input out of argv.
+            if branch.startswith("-"):
+                return Response("Not a branch name.", status=400)
+            command.append(branch)
         before = self.ledger_commit().hash
         try:
-            run = subprocess.run([PULL_SCRIPT], capture_output=True, text=True, timeout=120)
+            run = subprocess.run(command, capture_output=True, text=True, timeout=120)
             ok = run.returncode == 0
             output = (run.stdout + run.stderr).strip()
         except subprocess.TimeoutExpired:
