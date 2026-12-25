@@ -60,7 +60,10 @@ Re-run `deploy.sh` after changing this repository, or let GitHub Actions do it
 which git ignores. A new push to the ledger
 needs nothing: it shows within 5 minutes of use, or at the next cold start. To
 serve it at once, use *Pull ledger now* on the Status page (the
-`ledger_tools.fava_ext.status` extension).
+`ledger_tools.fava_ext.status` extension). To review a ledger pull request, pick its
+branch there and *Switch*: the service serves that branch, and keeps re-fetching it,
+until you switch back, the branch is deleted, or the instance restarts (the choice
+lives in memory, so a cold start serves `LEDGER_BRANCH` again).
 
 ## Deploy from GitHub Actions
 

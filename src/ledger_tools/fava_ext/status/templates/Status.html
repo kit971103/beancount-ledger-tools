@@ -1,11 +1,16 @@
 {% set ledger_commit = extension.ledger_commit() %}
 {% set last_pull = extension.last_pull() %}
+{% set can_pull = extension.can_pull() %}
 
 <h2>Status</h2>
 
 <table class="queryresults">
   <tbody>
     <tr><th colspan="2">Ledger</th></tr>
+    {% if can_pull %}
+    <tr><td>Branch</td><td><code>{{ extension.ledger_branch() }}</code>
+      {% if extension.ledger_branch() != extension.default_branch() %}(reviewing; the default is <code>{{ extension.default_branch() }}</code>){% endif %}</td></tr>
+    {% endif %}
     {% if ledger_commit.error %}
     <tr><td>Commit</td><td>{{ ledger_commit.error }}</td></tr>
     {% else %}
@@ -18,12 +23,26 @@
   </tbody>
 </table>
 
-{% if extension.can_pull() %}
+{% if can_pull %}
 <p>
   {# data-remote: a full page load, which fava's router would otherwise intercept.
      Relative: this page is extension/Status/, the endpoint extension/Status/pull. #}
   <a class="button" href="pull" data-remote>Pull ledger now</a>
 </p>
+{% set branches = extension.branches() %}
+{% if branches %}
+{# A plain GET form: a native submit, which fava's router leaves alone. #}
+<form action="pull" method="get">
+  <label>Serve branch (e.g. a pull request's)
+    <select name="branch">
+      {% for name in branches %}
+      <option value="{{ name }}" {{ 'selected' if name == extension.ledger_branch() }}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Switch</button>
+</form>
+{% endif %}
 {% if last_pull %}
 <p>Last pull, {{ last_pull.at }}: {{ 'OK' if last_pull.ok else 'failed' }}</p>
 <pre>{{ last_pull.message }}</pre>
